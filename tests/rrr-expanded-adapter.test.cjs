@@ -110,3 +110,16 @@ test('ZIP+4 matches its five-digit ZIP while different and malformed identities 
   assert.equal(api.matches(subject,{...subject,zip:'33559-1234',...change}),false);
  }
 });
+
+test('Lane and Ln identify the same order while distinct properties remain blocked',()=>{
+ const {api}=fixture();
+ const subject={address:'100 Test Ln',city:'Dade City',state:'FL',zip:'33525'};
+ const order={...subject,address:'100 TEST LANE '};
+ assert.equal(api.matches(subject,order),true);
+ assert.equal(api.matches(order,subject),true);
+ for(const address of ['101 Test Lane','100 Test Road','100 Test Lane N','100 Test Lane Unit 2']){
+  assert.equal(api.matches(subject,{...order,address}),false);
+ }
+ assert.equal(api.matches(subject,{...order,city:'Other City'}),false);
+ assert.equal(api.matches(subject,{...order,zip:'33526'}),false);
+});
