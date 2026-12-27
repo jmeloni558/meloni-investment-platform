@@ -10,8 +10,31 @@
   const el=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text||''});
   const field=id=>panel.querySelector('#od-'+id);
   const dateLabel=value=>fieldApp ? value.slice(5,7)+'/'+value.slice(8,10)+'/'+value.slice(2,4) : new Date(value+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
-  const appointmentLabel=new Intl.DateTimeFormat('en-US',{weekday:'short',month:'2-digit',day:'2-digit',hour:'numeric',minute:'2-digit',hour12:true});
-  const endTimeLabel=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+  // The visit is in Florida even when the device is elsewhere. Keep transport in UTC.
+  const visitZone='America/New_York';
+  const visitParts=new Intl.DateTimeFormat('en-US',{timeZone:visitZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function easternInput(date){
+    const p=Object.fromEntries(visitParts.formatToParts(date).map(({type,value})=>[type,value]));
+    return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+  }
+  function visitInstant(value,prior){
+    // Preserve the exact Outlook instant, including the second occurrence of a repeated hour.
+    if(prior && easternInput(prior)===value)return prior;
+    const wall=Date.parse(value+'Z');
+    if(!Number.isFinite(wall))throw Error('Enter a valid Eastern appointment time.');
+    // Sample both sides of a possible DST transition and verify the resulting wall clock.
+    const matches=new Set();
+    for(const hours of [-12,12]){
+      const probe=wall+hours*3600000;
+      const candidate=wall+probe-Date.parse(easternInput(probe)+'Z');
+      if(easternInput(candidate)===value)matches.add(candidate);
+    }
+    if(!matches.size)throw Error('This Eastern time does not exist during the daylight saving change. Choose another time.');
+    if(matches.size>1)throw Error('This Eastern time occurs twice when clocks change. Choose an unambiguous time.');
+    return new Date([...matches][0]);
+  }
+  const appointmentLabel=new Intl.DateTimeFormat('en-US',{timeZone:visitZone,weekday:'short',month:'2-digit',day:'2-digit',hour:'numeric',minute:'2-digit',hour12:true});
+  const endTimeLabel=new Intl.DateTimeFormat('en-US',{timeZone:visitZone,hour:'numeric',minute:'2-digit'});
   function appointmentEnd(order){
     return new Date(new Date(order.appointment).getTime()+order.appointment_minutes*60000);
   }
@@ -24,10 +47,13 @@
   function appointmentChanges(original){
     const startValue=field('appointment').value;
     const endValue=field('appointment-end').value;
-    const start=startValue ? new Date(startValue) : null;
+    const prior=original?.appointment ? new Date(original.appointment) : null;
+    const start=startValue ? visitInstant(startValue,prior) : null;
     let minutes=original?.appointment && !original.appointment_window && start ? original.appointment_minutes : 60;
     if(start && endValue){
-      const end=new Date(startValue.slice(0,10)+'T'+endValue);
+      const priorEnd=prior && original.appointment_window ? appointmentEnd(original) : null;
+      const end=start===prior && priorEnd && easternInput(priorEnd).slice(11)===endValue
+        ? priorEnd : visitInstant(startValue.slice(0,10)+'T'+endValue,priorEnd);
       minutes=(end-start)/60000;
       if(!Number.isInteger(minutes) || minutes<=0)throw Error('Choose an end time later than the start time on the same day.');
     }
@@ -301,7 +327,7 @@
       const desktopDirections=!fieldApp && propertyOrder;
       const desktopActions=desktopFolder || desktopDirections || desktopPhotos;
       if(o.appointment && !o.photosFinished){
-        const appointment=el('time','Appt '+appointmentLabel.format(new Date(o.appointment))+(o.appointment_window?' \u2013 '+endTimeLabel.format(appointmentEnd(o)):''));
+        const appointment=el('time','Appt '+appointmentLabel.format(new Date(o.appointment))+(o.appointment_window?' \u2013 '+endTimeLabel.format(appointmentEnd(o)):'')+' ET');
         appointment.className='od-order-appointment';
         appointment.dateTime=o.appointment;
         schedule.append(appointment);
@@ -816,10 +842,10 @@
   function fillAppointment(o){
     field('appointment').value='';
     field('appointment-end').value='';
-    if(o?.appointment){const t=new Date(o.appointment);field('appointment').value=new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,16);}
+    if(o?.appointment)field('appointment').value=easternInput(new Date(o.appointment));
     if(o?.appointment && o.appointment_window){
       const end=appointmentEnd(o);
-      field('appointment-end').value=String(end.getHours()).padStart(2,'0')+':'+String(end.getMinutes()).padStart(2,'0');
+      field('appointment-end').value=easternInput(end).slice(11);
     }
     syncEndTimeField();
   }
@@ -938,8 +964,8 @@
       <a id="od-open-order-link" target="_blank" rel="noopener noreferrer" hidden>Open order link</a>
       <label>Due date<input type="date" id="od-due" required></label>
       <div class="od-appointment-fields">
-      <label>Appointment date and start time (optional)<input type="datetime-local" id="od-appointment"></label>
-      <label hidden id="od-appointment-end-label">End time (optional)<input type="time" id="od-appointment-end"></label>
+      <label>Appointment date and start time (Eastern, optional)<input type="datetime-local" id="od-appointment"></label>
+      <label hidden id="od-appointment-end-label">End time (Eastern, optional)<input type="time" id="od-appointment-end"></label>
       <div class="od-needs-flags" id="od-showingtime-flags">
         <label><input id="od-showingtime-requested" type="checkbox"> Requested via ShowingTime</label>
         <label><input id="od-showingtime-confirmed" type="checkbox"> Confirmed via ShowingTime</label>

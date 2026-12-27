@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const source=fs.readFileSync('order-dashboard.js','latin1');
 async function scenario(browser,mobile){
- const page=await browser.newPage({viewport:{width:mobile?390:1280,height:850},timezoneId:"America/New_York"});
+ const page=await browser.newPage({viewport:{width:mobile?390:1280,height:850},timezoneId:mobile?'Asia/Tokyo':'America/Los_Angeles'});
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.route('http://localhost/autosave-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
  await page.goto('http://localhost/autosave-fixture');
@@ -42,20 +42,20 @@ async function scenario(browser,mobile){
  assert.equal(await page.locator('[data-maps-pending]').isHidden(),true);
  // Returning to the dashboard picks up imported Outlook edits without writes.
  await page.evaluate(()=>{
-   Object.assign(testRow,{appointment:'2026-12-28T10:00:00Z',appointment_minutes:60,appointment_window:true,updated_at:'2'});
+   Object.assign(testRow,{appointment:'2026-12-28T15:00:00Z',appointment_minutes:60,appointment_window:true,updated_at:'2'});
    document.dispatchEvent(new Event('visibilitychange'));
  });
  const appt=page.locator('.od-order-appointment');
  await appt.waitFor({state:'attached',timeout:4000});
- assert.match(await appt.textContent(),/Appt Mon.*12\/28.*5:00.*6:00/);
+ assert.match(await appt.textContent(),/Appt Mon.*12\/28.*10:00.*11:00 AM ET/);
  await page.locator('[data-order]').first().click();
  await page.evaluate(async()=>{
-   Object.assign(testRow,{appointment:'2026-12-28T11:00:00Z',appointment_minutes:90,updated_at:'3'});
+   Object.assign(testRow,{appointment:'2026-12-28T16:00:00Z',appointment_minutes:90,updated_at:'3'});
    await pollCalendar();
  });
- assert.equal(await page.locator('#od-appointment').inputValue(),'2026-12-28T06:00');
- assert.equal(await page.locator('#od-appointment-end').inputValue(),'07:30');
- assert.match(await appt.textContent(),/Appt Mon.*12\/28.*6:00.*7:30/);
+ assert.equal(await page.locator('#od-appointment').inputValue(),'2026-12-28T11:00');
+ assert.equal(await page.locator('#od-appointment-end').inputValue(),'12:30');
+ assert.match(await appt.textContent(),/Appt Mon.*12\/28.*11:00.*12:30 PM ET/);
  assert.equal(await page.evaluate(()=>writes.length),0);
  await page.evaluate(async()=>{
    Object.assign(testRow,{appointment:null,appointment_window:false,updated_at:'4'});
@@ -121,7 +121,10 @@ async function scenario(browser,mobile){
  await page.locator('#od-kind').selectOption('Marketing Photos');await page.locator('#od-client').selectOption('Client');await page.locator('#od-due').fill('2026-11-13');await page.waitForTimeout(950);
  assert.equal(await page.evaluate(()=>inserts.length),0);
  assert.equal(await page.locator('#od-vacant').isChecked(),false);await page.locator('#od-velocity').check();
+ await page.locator('#od-appointment').fill(mobile?'2027-07-12T10:00':'2026-12-28T10:00');
+ await page.locator('#od-appointment-end').fill('11:00');
  await page.locator('#od-save').click();await page.waitForFunction(()=>inserts.length===1);
+ assert.deepEqual(await page.evaluate(()=>[inserts[0].appointment,inserts[0].appointment_minutes]),[mobile?'2027-07-12T14:00:00.000Z':'2026-12-28T15:00:00.000Z',60]);
  assert.deepEqual(await page.evaluate(()=>[inserts[0].vacant,inserts[0].velocity]),[false,true]);
  assert.deepEqual(errors,[]);await page.close();
 }
