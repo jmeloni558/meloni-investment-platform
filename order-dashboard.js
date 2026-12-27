@@ -10,7 +10,7 @@
   const el=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text||''});
   const field=id=>panel.querySelector('#od-'+id);
   const dateLabel=value=>fieldApp ? value.slice(5,7)+'/'+value.slice(8,10)+'/'+value.slice(2,4) : new Date(value+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
-  const appointmentLabel=new Intl.DateTimeFormat('en-US',{month:'2-digit',day:'2-digit',hour:'numeric',minute:'2-digit',hour12:true});
+  const appointmentLabel=new Intl.DateTimeFormat('en-US',{weekday:'short',month:'2-digit',day:'2-digit',hour:'numeric',minute:'2-digit',hour12:true});
   const endTimeLabel=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
   function appointmentEnd(order){
     return new Date(new Date(order.appointment).getTime()+order.appointment_minutes*60000);
@@ -813,6 +813,16 @@
     select.replaceChildren(new Option('Main dashboard',''),...namedLists.map(name=>new Option(name,name)));
     select.value=namedLists.includes(value)?value:'';
   }
+  function fillAppointment(o){
+    field('appointment').value='';
+    field('appointment-end').value='';
+    if(o?.appointment){const t=new Date(o.appointment);field('appointment').value=new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,16);}
+    if(o?.appointment && o.appointment_window){
+      const end=appointmentEnd(o);
+      field('appointment-end').value=String(end.getHours()).padStart(2,'0')+':'+String(end.getMinutes()).padStart(2,'0');
+    }
+    syncEndTimeField();
+  }
   async function edit(o){
     if(!await canLeave())return;
     if(o && editing?.id===o.id)o=editing;
@@ -846,12 +856,7 @@
     field('showingtime-requested').checked=!!o?.showingtime_requested;
     field('showingtime-confirmed').checked=!!o?.showingtime_confirmed;
     updateOrderLink();
-    if(o?.appointment){const t=new Date(o.appointment);field('appointment').value=new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,16);}
-    if(o?.appointment && o.appointment_window){
-      const end=appointmentEnd(o);
-      field('appointment-end').value=String(end.getHours()).padStart(2,'0')+':'+String(end.getMinutes()).padStart(2,'0');
-    }
-    syncEndTimeField();
+    fillAppointment(o);
     baseline=o?orderValues(o):null;
     field('save').hidden=!!o;
     field('retry-save').hidden=true;
@@ -1285,11 +1290,65 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden && editing && dirty)flushExisting();});
     window.addEventListener('online',()=>{if(editing && dirty)flushExisting();});
     document.addEventListener('click',e=>{const target=e.target.closest('#appNavShell button,#appNavShell a,#ptBpoMenu button');if(target && target!==menu && target.target!=='_blank'){landing=false;hide();}},true);
+    // Outlook is imported once per minute. Check only schedule columns between
+    // full loads, including while the list picker or an order editor is open.
+    const scheduleKeys=['appointment','appointment_minutes','appointment_window'];
+    const scheduleChanged=(a,b)=>scheduleKeys.some(k=>a[k]!==b[k]);
+    const visible=()=>panel && membership && !document.hidden && document.body.classList.contains('pt-orders-open');
+    let reading=false;
+    async function refreshAppointments(){
+      if(reading || !visible() || !orders.length)return;
+      const version=generation,current=request,rows=orders;
+      const valid=()=>version===generation && current===request && rows===orders && visible();
+      reading=true;
+      try{
+        const {data,error}=await db.from('field_orders').select('id,'+scheduleKeys.join(',')).in('id',rows.map(o=>o.id));
+        if(error || !valid())return;
+        const fresh=new Map(data.map(r=>[r.id,r]));
+        // Fetch complete versions only for changed appointments. Never pair
+        // a fresh concurrency token with stale order fields.
+        const changed=rows.filter(row=>{
+          const next=fresh.get(row.id);
+          return next && (scheduleChanged(row,next) ||
+            (editing?.id===row.id && scheduleChanged(editing,next)));
+        });
+        if(!changed.length)return;
+        const result=await db.from('field_orders').select('*').in('id',changed.map(row=>row.id));
+        if(result.error || !valid())return;
+        for(const latest of result.data){
+          const row=changed.find(o=>o.id===latest.id);
+          if(!row)continue;
+          if(editing?.id===latest.id){
+            // Preserve the form's original version on concurrent edits. The
+            // existing save conflict check protects unsaved local changes.
+            if(editing===row)editing={...row};
+            const safe=!dirty && !saveInFlight &&
+              ![field('appointment'),field('appointment-end')].includes(document.activeElement) &&
+              Object.keys(latest).every(k=>k==='updated_at' || scheduleKeys.includes(k) ||
+                JSON.stringify(editing[k])===JSON.stringify(latest[k]));
+            if(safe){
+              fillAppointment(latest);
+              Object.assign(baseline,appointmentChanges(latest));
+              editing={...editing,...latest};
+            }
+          }
+          Object.assign(row,latest);
+        }
+        render();
+      }catch{ /* Keep the current view on transient network errors and retry next tick. */ }
+      finally{reading=false;}
+    }
     function refreshVisibleOrders(){
-      if(!document.hidden && document.body.classList.contains('pt-orders-open') && field('details').hidden &&
+      if(!visible())return;
+      if(field('details').hidden &&
          field('list-form').hidden && !field('open').matches(':focus'))load();
+      else refreshAppointments();
     }
     window.addEventListener('focus',refreshVisibleOrders);
+    document.addEventListener('visibilitychange',refreshVisibleOrders);
+    window.addEventListener('online',refreshVisibleOrders);
+    window.addEventListener('pageshow',refreshVisibleOrders);
+    setInterval(refreshAppointments,15000);
     setInterval(refreshVisibleOrders,60000);
     setInterval(()=>{if(!document.hidden && panel && document.body.classList.contains('pt-orders-open'))showMapsIssues(generation,request).catch(()=>{});},15000);
 
