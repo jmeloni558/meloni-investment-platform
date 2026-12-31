@@ -85,9 +85,25 @@ for (const mobile of [false,true]) test('Automations on '+(mobile?'field':'deskt
   await panel.getByText('6 of 7 turned on').waitFor();
   assert.equal(await stewart.getAttribute('aria-checked'),'false');
   assert.deepEqual(await page.evaluate(()=>fixture.changes.map(c=>c.p_enabled)),[true,false]);
+  await page.evaluate(()=>Object.assign(fixture.rows[0],{automatic:true,standby:false,online:true,phase:'auto-start'}));
+  await refresh.click();
+  await panel.getByText(/Paused .*Automatic matching/).waitFor();
+  await stewart.click();
+  await panel.getByText(/Watch future PT Photos completions/).waitFor();
+  await panel.getByRole('button',{name:'Turn on',exact:true}).click();
+  await panel.getByText('7 of 7 turned on').waitFor();
+  await page.evaluate(()=>Object.assign(fixture.rows[0],{phase:'auto-watch',slots:2,verified:1,review:1}));
+  await refresh.click();
+  await panel.getByText(/Watching .*Automatic matching .*1 verified .*1 to review/).waitFor();
+  await page.evaluate(()=>fixture.rows[0].online=false);
+  await refresh.click();
+  await panel.getByText(/Laptop01 offline/).waitFor();
+  await stewart.click();
+  await panel.getByText('6 of 7 turned on').waitFor();
+  assert.ok(await stewart.isDisabled());
   await page.evaluate(()=>{
     fixture.changes=[];
-    Object.assign(fixture.rows[0],{connected:true,standby:false,slots:1,phase:'ready',revision:1});
+    Object.assign(fixture.rows[0],{automatic:false,connected:true,standby:false,slots:1,verified:0,review:0,phase:'ready',revision:1});
   });
   await refresh.click();
   await stewart.click();

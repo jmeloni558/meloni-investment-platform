@@ -40,7 +40,7 @@ export function openAutomations(panel,db,account) {
     toggle.setAttribute('aria-label',title);
     detail.textContent='Checking status';
     const confirm=card.querySelector('.oa-confirm');
-    const item={code,title,toggle,detail,confirm};
+    const item={code,title,toggle,detail,confirm,description,summary:card.querySelector('.oa-info p')};
     cards.set(code,item);
     toggle.onclick=()=>{
       if (busy || !loaded || confirming) return;
@@ -48,7 +48,9 @@ export function openAutomations(panel,db,account) {
       request++;
       confirming=item;
       confirm.querySelector('p').textContent=code==='stewart'
-        ? item.row.standby
+        ? item.row.automatic
+          ? 'Watch future PT Photos completions? Laptop01 will match open Stewart Interior BPOs to unique, unheld HomeSteps or IBPO with MIT cases, upload and label subject photos, answer No for repairs or documented improvements, then save and verify. Reports stay unsubmitted. This choice survives restart.'
+          : item.row.standby
           ? 'Turn on standby with no approved orders? No orders or photos will be accessed. Approving a list on Laptop01 will reset this switch to Off.'
           : 'Watch '+item.row.slots+' approved '+(item.row.slots===1?'order':'orders')+' on Laptop01? Newly completed sets will upload automatically. Repair and documented improvement answers will be No. Reports stay unsubmitted.'
         : 'Turn on '+title+'? Pending work may resume immediately.';
@@ -73,12 +75,16 @@ export function openAutomations(panel,db,account) {
   function lock() {
     refresh.disabled=busy || !!confirming;
     for (const item of cards.values()) item.toggle.disabled=busy || !!confirming || !loaded ||
-      (item.code==='stewart' && !item.row?.connected && !item.row?.standby);
+      (item.code==='stewart' && !item.row?.connected && !item.row?.standby &&
+       !(item.row?.automatic && (item.row.online || item.row.enabled)));
   }
   function render(rows) {
     if (!Array.isArray(rows) || rows.length!==cards.size || new Set(rows.map(row=>row.code)).size!==cards.size ||
         rows.some(row=>!cards.has(row.code) || typeof row.enabled!=='boolean' || !Number.isSafeInteger(row.revision) ||
           (row.code==='stewart' && (typeof row.connected!=='boolean' ||
+            (row.automatic && (row.automatic!==true || row.connected || row.standby || typeof row.online!=='boolean' ||
+              ![row.slots,row.verified,row.review].every(n=>Number.isSafeInteger(n) && n>=0) ||
+              row.verified+row.review>row.slots)) ||
             (row.standby && (row.standby!==true || row.connected || row.slots!==0 || row.verified!==0 || row.review!==0)) ||
             (row.connected && (!Number.isInteger(row.slots) || row.slots<1 || row.slots>40)))))) throw Error();
     for (const row of rows) {
@@ -89,7 +95,14 @@ export function openAutomations(panel,db,account) {
       item.toggle.textContent=row.enabled?'On':'Off';
       const details=[];
       if (row.code==='stewart') {
-        if (row.standby) details.push((row.enabled?'Connected · Waiting for orders':'Connected')+
+        item.summary.textContent=item.description;
+        if (row.automatic) {
+          item.summary.textContent='Automatically match new PT Photos completions to unique, unheld HomeSteps and IBPO with MIT cases. Save and verify the gallery only.';
+          const state=!row.online?'Laptop01 offline':!row.enabled?'Paused':row.phase==='auto-check'?'Check Laptop01':
+            row.phase==='auto-watch'?'Watching':'Connecting';
+          details.push(state+' · Automatic matching · '+row.verified+' verified · '+row.review+' to review this session');
+          if (!row.online && row.enabled) details.push('Resumes at sign-in. Completions while offline need review.');
+        } else if (row.standby) details.push((row.enabled?'Connected · Waiting for orders':'Connected')+
           ' · 0 approved orders. Approve a list on Laptop01 before any uploads.');
         else if (!row.connected) details.push('Offline. Connect the Laptop01 dashboard listener. Separate console runs use their own controls.');
         else {

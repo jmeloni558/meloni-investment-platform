@@ -989,7 +989,7 @@
       const view=panel, signedIn=account, button=field('automations');
       button.disabled=true;
       try{
-        const {openAutomations}=await import('./dashboard-automations.mjs?v=stewart-standby-20261231-b1');
+        const {openAutomations}=await import('./dashboard-automations.mjs?v=stewart-auto-20261231-c1');
         if(panel===view && account===signedIn)openAutomations(view,db,signedIn);
       }catch{if(panel===view)field('status').textContent='Automations could not load. Refresh the dashboard and try again.';}
       finally{button.disabled=false;}

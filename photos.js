@@ -843,5 +843,5 @@ if(window===parent){
     }finally{restoring=false;}
   });
   const sheet=document.createElement('link');sheet.rel='stylesheet';sheet.href='./order-dashboard.css?v=automations-20261231-a7';document.head.append(sheet);
-  import('./order-dashboard.js?v=stewart-standby-20261231-b1').catch(()=>status('Dashboard could not load. Use Update app to retry.',true));
+  import('./order-dashboard.js?v=stewart-auto-20261231-c1').catch(()=>status('Dashboard could not load. Use Update app to retry.',true));
 }

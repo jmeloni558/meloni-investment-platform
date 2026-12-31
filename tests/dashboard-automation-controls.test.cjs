@@ -51,6 +51,12 @@ test('shared controls authorize members, pause claims, reject stale edits and bi
   `);
   await pg.exec(fs.readFileSync('supabase/migrations/20261231190747_dashboard_automation_controls.sql','utf8'));
   await pg.exec(fs.readFileSync('supabase/migrations/20261231191603_stewart_empty_dashboard_connection.sql','utf8'));
+  await pg.exec(`
+    create table public.field_orders(id uuid default gen_random_uuid(),photo_id uuid,client text default 'Stewart Valuation',
+      kind text default 'Int BPO',on_hold boolean default false,complete boolean default false,
+      needs_photos boolean default true,list_name text,former_list_task boolean default false);
+    create table public.photo_properties(id uuid primary key,user_id uuid,completed_at timestamptz,archived_at timestamptz,deleting_at timestamptz);`);
+  await pg.exec(fs.readFileSync('supabase/migrations/20261231192541_stewart_automatic_matching.sql','utf8'));
   const actor=async id=>pg.exec(`reset role;set test.actor='${id}';set role authenticated`);
   const query=async (expression,args=[]) => (await pg.query('select '+expression+' as result',args)).rows[0].result;
   const list=()=>query('public.dashboard_automations()');
@@ -125,4 +131,42 @@ test('shared controls authorize members, pause claims, reject stale edits and bi
   await check(other,'stopped');
   assert.equal((await item('stewart')).connected,false);
   assert.equal((await item('stewart')).enabled,false);
+  const auto=(id,phase='auto-poll',slots=0)=>query('public.stewart_monitor_check($1,$2,$3,0,0)',[id,phase,slots]);
+  const add=async (id,user=owner,held=false,kind='Int BPO')=>{
+    await pg.exec('reset role');
+    await pg.query('insert into public.field_orders(photo_id,on_hold,kind) values($1,$2,$3)',[id,held,kind]);
+    await pg.query('insert into public.photo_properties(id,user_id,completed_at) values($1,$2,clock_timestamp())',[id,user]);
+    await actor(owner);
+  };
+  await actor(member);
+  await assert.rejects(auto(run,'auto-start'),/Invalid desktop/);
+  await actor(owner);
+  await add(randomUUID());
+  assert.equal((await auto(run,'auto-start')).enabled,false);
+  await assert.rejects(check(run),/active desktop/);
+  await change('stewart',true);
+  await add(randomUUID(),outsider);
+  await add(randomUUID(),owner,false,'Exterior');
+  const fresh=randomUUID(),held=randomUUID();
+  await add(fresh);
+  await add(held,owner,true);
+  const feed=await auto(run);
+  assert.equal(feed.events.length,2);
+  assert.equal(feed.events.find(r=>r.id===held).blocked,true);
+  assert.equal(feed.events.find(r=>r.id===fresh).blocked,false);
+  assert.equal((await auto(run,'auto-watch',2)).enabled,true);
+  assert.ok(!JSON.stringify(await list()).includes(fresh));
+  await auto(run,'auto-stopped',2);
+  assert.equal((await item('stewart')).online,false);
+  assert.equal((await auto(other,'auto-start')).enabled,true);
+  assert.deepEqual((await auto(other)).events,[]);
+  await change('stewart',false);
+  await add(randomUUID());
+  assert.equal((await auto(other)).events,undefined);
+  await auto(other,'auto-stopped');
+  assert.equal((await auto(run,'auto-start')).enabled,false);
+  await change('stewart',true);
+  assert.deepEqual((await auto(run)).events,[]);
+  await auto(run,'auto-stopped');
+  assert.equal((await standby()).enabled,false);
 });
