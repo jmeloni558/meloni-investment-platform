@@ -59,7 +59,7 @@
     }
     return {appointment:start?.toISOString() || null,appointment_minutes:minutes,appointment_window:Boolean(start && endValue)};
   }
-  function hide(){stopInvoiceWatch();document.body.classList.remove('pt-orders-open');menu?.removeAttribute('aria-current');if(fieldApp){menu?.setAttribute('aria-pressed','false');document.getElementById('fieldPhotos').setAttribute('aria-pressed','true');}}
+  function hide(){panel?.querySelector('#od-automations-dialog')?.close();stopInvoiceWatch();document.body.classList.remove('pt-orders-open');menu?.removeAttribute('aria-current');if(fieldApp){menu?.setAttribute('aria-pressed','false');document.getElementById('fieldPhotos').setAttribute('aria-pressed','true');}}
   function open(){
     if(!membership||!panel || (fieldApp && !fieldApp.canShowDashboard()))return;
     if(fieldApp){menu.setAttribute('aria-pressed','true');document.getElementById('fieldPhotos').setAttribute('aria-pressed','false');}
@@ -925,7 +925,7 @@
     if(panel)return;
     panel=el('section');panel.id='ptOrders';panel.innerHTML=`
       <header><div><small>ORDER MANAGEMENT</small><h1>Dashboard</h1><p id="od-count" aria-live="polite"><span id="od-total"></span><span id="od-today"></span><span id="od-overdue"></span></p></div></header>
-      <nav><button id="od-new">New order</button><button id="od-new-list">New List</button><button type="button" id="od-main-open">Open orders</button><span class="od-open-picker" id="od-picker" hidden><select id="od-open" aria-label="Open orders lists"><option value="">Open orders</option></select></span><button id="od-rename-list" hidden>Rename list</button><button id="od-delete-list" hidden>Delete list</button><button id="od-hold">On Hold</button><button id="od-toggle-hold" type="button" hidden></button><button id="od-completed">Completed</button><button type="button" id="od-manage-clients">Manage clients</button><a id="od-calendar" href="https://outlook.cloud.microsoft/calendar/" target="_blank" rel="noopener">Calendar</a>${fieldApp?'':'<button type="button" id="od-setup-folders">Setup Folders</button>'}</nav>
+      <nav><button id="od-new">New order</button><button id="od-new-list">New List</button><button type="button" id="od-main-open">Open orders</button><span class="od-open-picker" id="od-picker" hidden><select id="od-open" aria-label="Open orders lists"><option value="">Open orders</option></select></span><button id="od-rename-list" hidden>Rename list</button><button id="od-delete-list" hidden>Delete list</button><button id="od-hold">On Hold</button><button id="od-toggle-hold" type="button" hidden></button><button id="od-completed">Completed</button><button type="button" id="od-automations" aria-haspopup="dialog">Automations</button><button type="button" id="od-manage-clients">Manage clients</button><a id="od-calendar" href="https://outlook.cloud.microsoft/calendar/" target="_blank" rel="noopener">Calendar</a>${fieldApp?'':'<button type="button" id="od-setup-folders">Setup Folders</button>'}</nav>
       <dialog closedby="any" id="od-clients-dialog" aria-labelledby="od-clients-title">
       <h2 id="od-clients-title">Manage clients</h2>
       <form id="od-add-client-form"><label>New client name<input id="od-new-client" maxlength="160" required></label>
@@ -985,6 +985,15 @@
       <dialog id="od-phone-dialog" aria-labelledby="od-phone-number" closedby="any">
       <h2 id="od-phone-number"></h2><a id="od-call-number">Call</a> <a id="od-text-number">Text</a> <a id="od-manual-text" ${fieldApp?'hidden':''}>Manual text</a>
       <button id="od-phone-cancel" type="button">Cancel</button></dialog>`;
+    field('automations').onclick=async()=>{
+      const view=panel, signedIn=account, button=field('automations');
+      button.disabled=true;
+      try{
+        const {openAutomations}=await import('./dashboard-automations.mjs?v=automations-20261231-a7');
+        if(panel===view && account===signedIn)openAutomations(view,db,signedIn);
+      }catch{if(panel===view)field('status').textContent='Automations could not load. Refresh the dashboard and try again.';}
+      finally{button.disabled=false;}
+    };
     field('loe-handled').onclick=async()=>{
       if(!editing?.missing_loe)return;
       try{

@@ -7,6 +7,8 @@ export function engagementHandler(sql: any, accessToken: () => Promise<string>, 
       where key_hash=sha256(convert_to(${key},'UTF8'))`).length) return new Response(null,{status:403});
     const action=new URL(req.url).searchParams.get("loe");
     if (action === "claim") {
+      const [gate]=await sql`select private.automation_allows('letters') as enabled`;
+      if (!gate?.enabled) return Response.json(null);
       const [job]=await sql`with due as (
         select j.order_id from private.invoice_loe_jobs j
         where j.next_check<=now() and coalesce(j.lease_until,'-infinity')<=now()
