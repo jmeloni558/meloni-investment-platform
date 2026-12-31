@@ -50,12 +50,14 @@ test('shared controls authorize members, pause claims, reject stale edits and bi
     create function private.wake_qbo_worker() returns void language sql as $$insert into private.calls values('invoice')$$;
   `);
   await pg.exec(fs.readFileSync('supabase/migrations/20261231190747_dashboard_automation_controls.sql','utf8'));
+  await pg.exec(fs.readFileSync('supabase/migrations/20261231191603_stewart_empty_dashboard_connection.sql','utf8'));
   const actor=async id=>pg.exec(`reset role;set test.actor='${id}';set role authenticated`);
   const query=async (expression,args=[]) => (await pg.query('select '+expression+' as result',args)).rows[0].result;
   const list=()=>query('public.dashboard_automations()');
   const item=async code=>(await list()).find(row=>row.code===code);
   const change=async (code,on,rev)=>query('public.set_dashboard_automation($1,$2,$3)',[code,on,rev??(await item(code)).revision]);
   const check=(id=run,phase='ready')=>query('public.stewart_monitor_check($1,$2,1,0,0)',[id,phase]);
+  const standby=(phase='ready',verified=0)=>query('public.stewart_monitor_check($1,$2,0,$3,0)',[run,phase,verified]);
   await pg.exec('set role anon');
   await assert.rejects(list(),/permission denied/);
   await assert.rejects(check(),/permission denied/);
@@ -64,6 +66,7 @@ test('shared controls authorize members, pause claims, reject stale edits and bi
   await assert.rejects(list(),/Dashboard access/);
   await assert.rejects(change('folders',false,1),/Dashboard access/);
   await actor(member);
+  await assert.rejects(standby(),/Invalid desktop/);
   await assert.rejects(check(),/Invalid desktop/);
   await assert.rejects(query('(select count(*) from private.dashboard_automation)'),/permission denied/);
   const rows=await list();
@@ -87,7 +90,23 @@ test('shared controls authorize members, pause claims, reject stale edits and bi
   await workers(false);
   for (const code of ['maps','folders','exports','invoices','letters','outlook']) await change(code,true);
   await workers(true);
+  await assert.rejects(standby('watching'),/Invalid desktop/);
+  await assert.rejects(standby('ready',1),/Invalid desktop/);
+  assert.equal((await standby()).enabled,false);
+  const empty=await item('stewart');
+  assert.equal(empty.standby,true);
+  assert.equal(empty.slots,0);
+  assert.equal(empty.enabled,false);
+  assert.equal(empty.connected,false); // Old clients cannot select an empty watch list.
+  await change('stewart',true);
+  assert.equal((await standby()).enabled,true);
+  await change('stewart',false);
+  assert.equal((await standby()).enabled,false);
+  await change('stewart',true);
+  const oldRevision=(await item('stewart')).revision;
   assert.equal((await check()).enabled,false);
+  assert.equal((await item('stewart')).standby,false);
+  await assert.rejects(change('stewart',true,oldRevision),/Refresh/);
   const ready=await item('stewart');
   assert.equal(ready.connected,true);
   await assert.rejects(check(other),/active desktop/);

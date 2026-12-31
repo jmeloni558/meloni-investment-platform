@@ -48,7 +48,9 @@ export function openAutomations(panel,db,account) {
       request++;
       confirming=item;
       confirm.querySelector('p').textContent=code==='stewart'
-        ? 'Watch '+item.row.slots+' approved '+(item.row.slots===1?'order':'orders')+' on Laptop01? Newly completed sets will upload automatically. Repair and documented improvement answers will be No. Reports stay unsubmitted.'
+        ? item.row.standby
+          ? 'Turn on standby with no approved orders? No orders or photos will be accessed. Approving a list on Laptop01 will reset this switch to Off.'
+          : 'Watch '+item.row.slots+' approved '+(item.row.slots===1?'order':'orders')+' on Laptop01? Newly completed sets will upload automatically. Repair and documented improvement answers will be No. Reports stay unsubmitted.'
         : 'Turn on '+title+'? Pending work may resume immediately.';
       confirm.hidden=false;
       lock();
@@ -71,12 +73,13 @@ export function openAutomations(panel,db,account) {
   function lock() {
     refresh.disabled=busy || !!confirming;
     for (const item of cards.values()) item.toggle.disabled=busy || !!confirming || !loaded ||
-      (item.code==='stewart' && !item.row?.connected);
+      (item.code==='stewart' && !item.row?.connected && !item.row?.standby);
   }
   function render(rows) {
     if (!Array.isArray(rows) || rows.length!==cards.size || new Set(rows.map(row=>row.code)).size!==cards.size ||
         rows.some(row=>!cards.has(row.code) || typeof row.enabled!=='boolean' || !Number.isSafeInteger(row.revision) ||
           (row.code==='stewart' && (typeof row.connected!=='boolean' ||
+            (row.standby && (row.standby!==true || row.connected || row.slots!==0 || row.verified!==0 || row.review!==0)) ||
             (row.connected && (!Number.isInteger(row.slots) || row.slots<1 || row.slots>40)))))) throw Error();
     for (const row of rows) {
       const item=cards.get(row.code);
@@ -86,7 +89,9 @@ export function openAutomations(panel,db,account) {
       item.toggle.textContent=row.enabled?'On':'Off';
       const details=[];
       if (row.code==='stewart') {
-        if (!row.connected) details.push('Offline. Connect the Laptop01 dashboard listener with an approved list. Separate console runs use their own controls.');
+        if (row.standby) details.push((row.enabled?'Connected · Waiting for orders':'Connected')+
+          ' · 0 approved orders. Approve a list on Laptop01 before any uploads.');
+        else if (!row.connected) details.push('Offline. Connect the Laptop01 dashboard listener. Separate console runs use their own controls.');
         else {
           const state=row.phase==='check'?'Check PT sign-in':row.enabled ?
             (row.phase==='watching'?'Watching':'Starting') : row.phase==='watching'?'Pausing':'Ready';

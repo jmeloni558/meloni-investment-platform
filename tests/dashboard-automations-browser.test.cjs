@@ -73,7 +73,22 @@ for (const mobile of [false,true]) test('Automations on '+(mobile?'field':'deskt
     await page.setViewportSize({width:1366,height:900});
   }
   assert.deepEqual(await page.evaluate(()=>fixture.changes),[]);
-  await page.evaluate(()=>Object.assign(fixture.rows[0],{connected:true,phase:'ready'}));
+  await page.evaluate(()=>Object.assign(fixture.rows[0],{standby:true,slots:0,phase:'ready'}));
+  await refresh.click();
+  await panel.getByText(/Connected .*0 approved orders/).waitFor();
+  await stewart.click();
+  await panel.getByText(/No orders or photos will be accessed/).waitFor();
+  await panel.getByRole('button',{name:'Turn on',exact:true}).click();
+  await panel.getByText(/Waiting for orders/).waitFor();
+  assert.equal(await stewart.getAttribute('aria-checked'),'true');
+  await stewart.click();
+  await panel.getByText('6 of 7 turned on').waitFor();
+  assert.equal(await stewart.getAttribute('aria-checked'),'false');
+  assert.deepEqual(await page.evaluate(()=>fixture.changes.map(c=>c.p_enabled)),[true,false]);
+  await page.evaluate(()=>{
+    fixture.changes=[];
+    Object.assign(fixture.rows[0],{connected:true,standby:false,slots:1,phase:'ready',revision:1});
+  });
   await refresh.click();
   await stewart.click();
   await panel.getByText(/Reports stay unsubmitted/).waitFor();
